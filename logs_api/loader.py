@@ -29,12 +29,28 @@ class LogsApiPartsCountError(LogsApiError):
     pass
 
 
+class LogsApiTooManyRequestsError(LogsApiError):
+    """Raised when HTTP 429 persists for more than max_429_retries."""
+
+    def __init__(self, status_code: int, text: str, retries: int):
+        super().__init__(status_code, text)
+        self.retries = retries
+
+    def __str__(self):
+        return 'Too many requests: gave up after {} retries. {}'.format(
+            self.retries, self.text
+        )
+
+
 class Loader(object):
     def __init__(self, client: LogsApiClient, chunk_size: int,
                  allow_cached: bool = False,
                  charset: str = None,
-                 params_read_csv: dict = {} ):
+                 params_read_csv: dict = {},
+                 max_429_retries: Optional[int] = None):
         self.client = client
+        # None keeps the original behaviour: wait for a free queue slot forever
+        self._max_429_retries = max_429_retries
         self._chunk_size = chunk_size
         self._allow_cached = allow_cached
         self._progress_re = re.compile(r'.*Progress is (?P<progress>\d+)%.*')
@@ -91,6 +107,7 @@ class Loader(object):
         part_number = 0
         first_request = True
         progress = None
+        too_many_requests = 0
         while part_number < parts_count:
             try:
                 force_recreate = not self._allow_cached and first_request
@@ -115,6 +132,15 @@ class Loader(object):
                     logger.info('Lines loaded: {}'.format(lines_count))
                 part_number += 1
             except LogsApiError as e:
+                if e.status_code == 429:
+                    too_many_requests += 1
+                    if self._max_429_retries is not None \
+                            and too_many_requests > self._max_429_retries:
+                        raise LogsApiTooManyRequestsError(
+                            e.status_code, e.text, self._max_429_retries
+                        ) from e
+                else:
+                    too_many_requests = 0
                 progress, first_request = \
                     self._process_error(e.status_code, e.text, parts_count,
                                         progress, first_request)

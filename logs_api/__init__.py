@@ -10,9 +10,10 @@
         https://yandex.com/legal/metrica_termsofuse/
 """
 from .client import LogsApiClient
-from .loader import Loader, LogsApiPartsCountError
+from .loader import Loader, LogsApiPartsCountError, \
+    LogsApiTooManyRequestsError
 
 __all__ = (
     "LogsApiClient",
-    "Loader", "LogsApiPartsCountError",
+    "Loader", "LogsApiPartsCountError", "LogsApiTooManyRequestsError",
 )
